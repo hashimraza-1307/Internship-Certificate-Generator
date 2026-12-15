@@ -12,3 +12,6 @@ output/processed_data/*
 # Personal input data
 input/interns.csv
 input/interns.json
+
+# Generated test files
+test_output/
