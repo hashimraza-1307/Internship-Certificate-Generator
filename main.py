@@ -9,11 +9,7 @@ from io import BytesIO
 from pypdf import PdfReader, PdfWriter
 from reportlab.pdfgen import canvas
 
-
-# =========================================================
 # STEP 1: READ INPUT FILES
-# =========================================================
-
 
 def read_csv(file_path):
     try:
@@ -31,7 +27,6 @@ def read_csv(file_path):
         return []
 
     return interns
-
 
 
 
@@ -98,9 +93,8 @@ def process_interns(interns):
         print()
 
 
-# =========================================================
 # STEP 2: DATA VALIDATION
-# =========================================================
+
 
 def check_missing_fields(intern):
     required_fields = [
@@ -255,9 +249,8 @@ def validate_records(interns):
     return errors
 
 
-# =========================================================
 # STEP 3: CHECK COMPLETION AND ELIGIBILITY
-# =========================================================
+
 
 def check_completion_status(intern):
     status = intern.get("status", "")
@@ -283,12 +276,10 @@ def filter_eligible_interns(interns):
     return eligible_interns
 
 
-# =========================================================
+
 # STEP 4 / STEP 5: CERTIFICATE ID GENERATION
-# =========================================================
 
 counter = 1
-
 
 def generate_certificate_id(existing_ids=None):
     global counter
@@ -342,9 +333,8 @@ def get_existing_certificate_ids(output_folder):
     return existing_ids
 
 
-# =========================================================
+
 # STEP 6: LOAD AND FORMAT CERTIFICATE TEMPLATE
-# =========================================================
 
 def load_template(template_path):
     try:
@@ -397,9 +387,8 @@ def insert_intern_details(pdf, intern):
     pdf.drawCentredString(185, 124, certificate_id)
 
 
-# =========================================================
+
 # STEP 7: GENERATE AND VERIFY PDF CERTIFICATES
-# =========================================================
 
 
 def generate_pdf(template_path, intern, output_path):
@@ -487,9 +476,8 @@ def verify_generated_file(file_path):
         return False
 
 
-# =========================================================
+
 # STEP 8: OUTPUT FOLDERS AND FILE SAVING
-# =========================================================
 
 def create_output_folder(output_dir):
     folders = [
@@ -567,9 +555,8 @@ def save_error_report(errors, output_path):
         return False
 
 
-# =========================================================
 # STEP 9: LOGGING SYSTEM
-# =========================================================
+
 
 logger = logging.getLogger("InternshipGenerator")
 
@@ -619,9 +606,7 @@ def log_summary(summary):
         logger.info(f"{key}: {value}")
 
 
-# =========================================================
 # STEP 10: MAIN PIPELINE
-# =========================================================
 
 TEMPLATE_PATH = "templates/certificate.pdf"
 
