@@ -854,7 +854,11 @@ def main():
 
         if summary is not None:
             display_summary(summary)
-            log_success("Project completed successfully.")
+
+            if summary["Failed Certificates"] > 0:
+                logger.warning("Project completed with certificate generation failures.")
+            else:
+                log_success("Project completed successfully.")
         else:
             print("Project execution failed.")
             log_error("Pipeline could not be completed.")

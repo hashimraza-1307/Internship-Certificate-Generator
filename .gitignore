@@ -1,17 +1,15 @@
-
+# Python
 __pycache__/
 *.pyc
 venv/
 .env
 
-# Generated files
-output/certificates/*
-output/reports/*
-output/processed_data/*
+# Input data
+input/
 
-# Personal input data
-input/interns.csv
-input/interns.json
-
-# Generated test files
+# Generated output
+output/
 test_output/
+
+# Generated files
+*.log
