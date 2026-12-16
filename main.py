@@ -29,7 +29,6 @@ def read_csv(file_path):
     return interns
 
 
-
 def read_json(file_path):
     try:
         with open(file_path, "r", encoding="utf-8") as file:
@@ -332,7 +331,66 @@ def get_existing_certificate_ids(output_folder):
 
     return existing_ids
 
+def load_certificate_registry(output_dir):
+    registry_path = os.path.join(
+        output_dir,
+        "processed_data",
+        "certificate_registry.json"
+    )
 
+    processed_path = os.path.join(
+        output_dir,
+        "processed_data",
+        "processed_interns.json"
+    )
+
+    registry = {}
+
+    # Load permanent registry first
+    if os.path.exists(registry_path):
+        try:
+            with open(registry_path, "r", encoding="utf-8") as file:
+                registry = json.load(file)
+        except (OSError, json.JSONDecodeError):
+            registry = {}
+
+    # Recover previous records if registry does not exist yet
+    elif os.path.exists(processed_path):
+        try:
+            with open(processed_path, "r", encoding="utf-8") as file:
+                interns = json.load(file)
+
+            for intern in interns:
+                intern_id = str(intern.get("intern_id", "")).strip().casefold()
+                certificate_id = intern.get("certificate_id")
+
+                if intern_id and certificate_id:
+                    registry[intern_id] = certificate_id
+
+        except (OSError, json.JSONDecodeError):
+            pass
+
+    return registry
+
+
+def save_certificate_registry(registry, output_dir):
+    registry_path = os.path.join(
+        output_dir,
+        "processed_data",
+        "certificate_registry.json"
+    )
+
+    try:
+        os.makedirs(os.path.dirname(registry_path), exist_ok=True)
+
+        with open(registry_path, "w", encoding="utf-8") as file:
+            json.dump(registry, file, indent=4)
+
+        return True
+
+    except (OSError, TypeError) as e:
+        log_error(f"Certificate registry saving failed: {e}")
+        return False
 
 # STEP 6: LOAD AND FORMAT CERTIFICATE TEMPLATE
 
@@ -639,11 +697,17 @@ def select_file_reader(file_path):
         return None
 
 
+
 def run_pipeline(input_path, output_dir, template_path=TEMPLATE_PATH, dry_run=False):
     certificate_folder = os.path.join(output_dir, "certificates")
-    processed_data_path = os.path.join(output_dir, "processed_data", "processed_interns.json")
-    error_report_path = os.path.join(output_dir, "reports", "error_report.json")
-    # Read input file
+    processed_data_path = os.path.join(
+        output_dir, "processed_data", "processed_interns.json"
+    )
+    error_report_path = os.path.join(
+        output_dir, "reports", "error_report.json"
+    )
+
+    # Read input
     interns = select_file_reader(input_path)
 
     if interns is None:
@@ -660,32 +724,28 @@ def run_pipeline(input_path, output_dir, template_path=TEMPLATE_PATH, dry_run=Fa
     errors = validate_records(interns)
     log_success("Record validation completed.")
 
-    # Log every rejected record clearly instead of failing silently
     for error in errors:
         log_error(
             f"Record {error['record_number']} "
-            f"(ID: {error['intern_id'] or 'Not Found'}) rejected: {error['error']}"
+            f"(ID: {error['intern_id'] or 'Not Found'}) rejected: "
+            f"{error['error']}"
         )
 
-    # Filter valid records using record numbers.
-    # This avoids confusing two records that have the same or missing ID.
-    invalid_record_numbers = set()
+    invalid_record_numbers = {
+        error["record_number"] for error in errors
+    }
 
-    for error in errors:
-        invalid_record_numbers.add(error["record_number"])
-
-    valid_interns = []
-
-    for index, intern in enumerate(interns, start=1):
-        if index not in invalid_record_numbers:
-            valid_interns.append(intern)
+    valid_interns = [
+        intern
+        for index, intern in enumerate(interns, start=1)
+        if index not in invalid_record_numbers
+    ]
 
     log_success("Invalid records filtered.")
 
-    # Filter eligible interns
+    # Eligibility check
     eligible_interns = filter_eligible_interns(valid_interns)
 
-    # Log every valid but ineligible intern as skipped
     for intern in valid_interns:
         if not check_eligibility(intern):
             log_error(
@@ -695,45 +755,119 @@ def run_pipeline(input_path, output_dir, template_path=TEMPLATE_PATH, dry_run=Fa
 
     log_success("Eligibility checking completed.")
 
-    # Assign unique certificate IDs
+    # Load existing certificate registry
+    registry = load_certificate_registry(output_dir)
+
     existing_ids = get_existing_certificate_ids(certificate_folder)
-    assign_certificate_ids(eligible_interns, existing_ids)
-    log_success("Certificate IDs assigned.")
+
+    new_interns = []
+    already_generated = 0
+
+    # Separate existing and new interns
+    for intern in eligible_interns:
+        intern_id = str(intern.get("intern_id", "")).strip().casefold()
+
+        existing_certificate_id = registry.get(intern_id)
+
+        if existing_certificate_id:
+            certificate_path = os.path.join(
+                certificate_folder,
+                existing_certificate_id + ".pdf"
+            )
+
+            if os.path.exists(certificate_path):
+                intern["certificate_id"] = existing_certificate_id
+                already_generated += 1
+
+                log_success(
+                    f"Duplicate skipped: certificate already exists "
+                    f"for {intern.get('name')} "
+                    f"({existing_certificate_id})"
+                )
+
+            else:
+                # Preserve the old ID if its PDF is missing
+                intern["certificate_id"] = existing_certificate_id
+                new_interns.append(intern)
+
+        else:
+            new_interns.append(intern)
+
+    # Assign IDs only to interns who need a certificate
+    for intern in new_interns:
+        if not intern.get("certificate_id"):
+            certificate_id = generate_certificate_id(existing_ids)
+            intern["certificate_id"] = certificate_id
+            existing_ids.append(certificate_id)
+
+    log_success("Certificate ID assignment completed.")
 
     # Generate certificates
     generated_files = []
-    template = None
 
-    if eligible_interns:
+    if new_interns:
         template = load_template(template_path)
 
         if template is None:
             log_error("Certificate template could not be loaded.")
 
         elif dry_run:
-            for intern in eligible_interns:
+            for intern in new_interns:
                 log_success(
-                    f"Dry-run: would generate {intern['certificate_id']}.pdf "
+                    f"Dry-run: would generate "
+                    f"{intern['certificate_id']}.pdf "
                     f"for {intern.get('name')}"
                 )
 
         else:
             generated_files = generate_all_certificates(
-                eligible_interns,
+                new_interns,
                 template,
                 certificate_folder
             )
 
-    # Verify generated certificates
+    else:
+        log_success("No new certificates required.")
+
+    # Verify certificates
     verified_count = 0
 
     for file_path in generated_files:
         if verify_generated_file(file_path):
             verified_count += 1
+            log_success(f"Certificate verified: {file_path}")
+
         else:
             log_error(f"Certificate verification failed: {file_path}")
 
-    # Save processed data and error report (nothing is written in dry-run mode)
+    # Update registry only for verified certificates
+    if not dry_run:
+        for intern in new_interns:
+            certificate_id = intern.get("certificate_id")
+
+            certificate_path = os.path.join(
+                certificate_folder,
+                certificate_id + ".pdf"
+            )
+
+            if verify_generated_file(certificate_path):
+                intern_id = str(
+                    intern.get("intern_id", "")
+                ).strip().casefold()
+
+                registry[intern_id] = certificate_id
+
+        registry_saved = save_certificate_registry(
+            registry,
+            output_dir
+        )
+
+        if registry_saved:
+            log_success("Certificate registry saved successfully.")
+        else:
+            log_error("Certificate registry could not be saved.")
+
+    # Save processed data and error report
     if dry_run:
         processed_saved = "Not saved (dry-run)"
         report_saved = "Not saved (dry-run)"
@@ -760,14 +894,19 @@ def run_pipeline(input_path, output_dir, template_path=TEMPLATE_PATH, dry_run=Fa
         else:
             log_error("Error report could not be saved.")
 
-    # Create project summary
+    # Execution summary
     summary = {
         "Total Interns": len(interns),
         "Valid Interns": len(valid_interns),
         "Eligible Interns": len(eligible_interns),
-        "Skipped (Not Eligible)": len(valid_interns) - len(eligible_interns),
+        "Skipped (Not Eligible)": (
+            len(valid_interns) - len(eligible_interns)
+        ),
         "Generated Certificates": verified_count,
-        "Failed Certificates": 0 if dry_run else len(eligible_interns) - verified_count,
+        "Already Generated (Skipped)": already_generated,
+        "Failed Certificates": (
+            0 if dry_run else len(new_interns) - verified_count
+        ),
         "Validation Errors": len(errors),
         "Processed Data Saved": processed_saved,
         "Error Report Saved": report_saved,
